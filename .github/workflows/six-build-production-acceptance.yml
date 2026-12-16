@@ -1,0 +1,145 @@
+name: Six build production acceptance
+on:
+  push:
+    branches: [codex/six-build-production-qa-20261216]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pinned browser test environment
+        run: |
+          python -m pip install playwright==1.51.0
+          python -m playwright install --with-deps chromium
+      - name: Test production interfaces and persistence
+        run: |
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          import traceback
+          sites = {
+              'FIRSTDROP':'firstdrop-fieldguide',
+              'RALLY':'rally-tucson-planmaker',
+              'DROPDECK':'dropdeck-release-tracker',
+              'LANLINE':'lanline-bracket-board',
+              'COLLABDESK':'collabdesk-creator-deal-board',
+              'SEENITSAVEIT':'seenitsaveit-ad-memory',
+          }
+          def check(name, page, url):
+              loc = page.locator
+              page.goto(url, wait_until='domcontentloaded', timeout=30000)
+              if name == 'FIRSTDROP':
+                  expect(loc('#cards .bookmark').first).to_be_visible()
+                  loc('#search').fill('zzzznonexistentqaxxx')
+                  expect(loc('#status')).to_contain_text('0 matching')
+                  loc('#reset').click()
+                  loc('#cards .bookmark').first.click()
+                  expect(loc('#saved-count')).to_have_text('1')
+                  page.reload(wait_until='domcontentloaded')
+                  expect(loc('#saved-count')).to_have_text('1')
+                  loc('#saved').click()
+                  expect(loc('#cards .bookmark:visible')).to_have_count(1)
+                  loc('#tracker').click()
+                  expect(loc('#tracker-dialog')).to_be_visible()
+                  loc('#close-tracker').click()
+              elif name == 'RALLY':
+                  expect(loc('#results .outing-card').first).to_be_visible()
+                  loc('#group').select_option('solo')
+                  expect(loc('#results .outing-card').first).to_be_visible()
+                  loc('#shuffle').click()
+                  expect(loc('#results .outing-card .venue-link').first).to_have_attribute('href', __import__('re').compile(r'^https://'))
+              elif name == 'DROPDECK':
+                  loc('#open-add').click()
+                  loc('[name=name]').fill('QA private collectible')
+                  loc('[name=date]').fill('2027-01-15')
+                  loc('[name=price]').fill('12.34')
+                  loc('[name=url]').fill('https://example.com/qa')
+                  loc('#drop-form button[type=submit]').click()
+                  expect(loc('#release-list')).to_contain_text('QA private collectible')
+                  expect(loc('#watch-count')).to_have_text('1')
+                  expect(loc('#watched-total')).to_contain_text('12.34')
+                  page.reload(wait_until='domcontentloaded')
+                  expect(loc('#release-list')).to_contain_text('QA private collectible')
+                  expect(loc('#watch-count')).to_have_text('1')
+              elif name == 'LANLINE':
+                  loc('#new-event').click()
+                  loc('[name=title]').fill('QA private tournament')
+                  loc('[name=players]').fill('Alpha\nBeta\nGamma\nDelta\nEpsilon')
+                  loc('#event-form button[type=submit]').click()
+                  expect(loc('#event-title')).to_have_text('QA private tournament')
+                  expect(loc('#event-state')).to_have_text('4 LEFT')
+                  for i in range(4):
+                      expect(loc('.match-player:enabled').first).to_be_visible()
+                      loc('.match-player:enabled').first.click()
+                      if i < 3:
+                          expect(loc('#event-state')).not_to_have_text('COMPLETE')
+                  expect(loc('#event-state')).to_have_text('COMPLETE')
+                  page.reload(wait_until='domcontentloaded')
+                  expect(loc('#event-state')).to_have_text('COMPLETE')
+              elif name == 'COLLABDESK':
+                  loc('#add-deal').click()
+                  loc('[name=brand]').fill('QA private brand')
+                  loc('[name=campaign]').fill('QA private campaign')
+                  loc('[name=stage]').select_option('contracted')
+                  loc('[name=fee]').fill('123.45')
+                  loc('#deal-form button[type=submit]').click()
+                  expect(loc('#deal-list')).to_contain_text('QA private brand')
+                  expect(loc('#metric-unpaid')).to_contain_text('123.45')
+                  page.reload(wait_until='domcontentloaded')
+                  expect(loc('#deal-list')).to_contain_text('QA private campaign')
+                  expect(loc('#metric-unpaid')).to_contain_text('123.45')
+              elif name == 'SEENITSAVEIT':
+                  for endpoint in ['/api/catalog','/api/services']:
+                      response = page.request.get(url.rstrip('/')+endpoint)
+                      assert response.ok, endpoint
+                      records = response.json()['records']
+                      assert records and len({x['id'] for x in records}) == len(records)
+                  expect(loc('#results .card').first).to_be_visible(timeout=20000)
+                  loc('#results .bookmark').first.click()
+                  expect(loc('#saved-count')).to_have_text('1')
+                  page.reload(wait_until='domcontentloaded')
+                  expect(loc('#saved-count')).to_have_text('1')
+                  loc('#saved').click()
+                  expect(loc('#results .card')).to_have_count(1)
+                  loc('#local').click()
+                  expect(loc('#results .card').first).to_be_visible()
+                  loc('#q').fill('furniture assembly')
+                  expect(loc('#status')).not_to_contain_text('0 matching')
+                  loc('#quote').click()
+                  expect(loc('#modal')).to_be_visible()
+                  expect(loc('#dialog-content')).to_contain_text('Nothing is submitted')
+                  loc('#close').click()
+              assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 2"), "horizontal page overflow"
+          failures = []
+          with sync_playwright() as p:
+              browser = p.chromium.launch()
+              for name, host in sites.items():
+                  for width in [320,390,1440]:
+                      context = browser.new_context(viewport={'width':width,'height':900}, reduced_motion='reduce')
+                      page = context.new_page()
+                      page.set_default_timeout(10000)
+                      errors=[]
+                      page.on('pageerror',lambda e: errors.append(str(e)))
+                      url = 'https://'+host+'.vercel.app/'
+                      try:
+                          check(name,page,url)
+                          assert not errors, errors
+                          print(f'PASS {name} {width}: live HTTPS workflow and persistence where applicable', flush=True)
+                      except Exception as e:
+                          failures.append((name,width,str(e)))
+                          print(f'FAIL {name} {width}: {e}', flush=True)
+                      finally:
+                          context.close()
+              browser.close()
+          print(f'PASS {18-len(failures)}/18; failures={len(failures)}')
+          if failures:
+              raise SystemExit(1)
+          PY
