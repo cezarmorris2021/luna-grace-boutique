@@ -6,7 +6,7 @@ os.chdir(Path(__file__).parent/'public')
 srv=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
 url='https://firstdrop-fieldguide.vercel.app/'
-for remote,local in [('', 'index.html'),('styles.css?v=fieldguide8','styles.css'),('app.js?v=fieldguide8','app.js')]:
+for remote,local in [('', 'index.html'),('styles.css?v=fieldguide8a','styles.css'),('app.js?v=fieldguide8','app.js')]:
  with urllib.request.urlopen(url+remote,timeout=20) as response:
   assert response.status==200, remote
   assert hashlib.sha256(response.read()).hexdigest()==hashlib.sha256(Path(local).read_bytes()).hexdigest(),remote
@@ -23,6 +23,7 @@ with sync_playwright() as p:
   page.goto(url,wait_until='domcontentloaded')
   page.wait_for_function("document.querySelector('#status').textContent.includes('15 of 15')")
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,page.evaluate('document.documentElement.scrollWidth'))
+  assert page.evaluate("""()=>{const a=document.querySelector('.hero-caption').getBoundingClientRect(), b=document.querySelector('.hero-index').getBoundingClientRect();return a.right<=b.left+1||a.top>=b.bottom-1||a.bottom<=b.top+1||a.left>=b.right-1}"""),f'hero caption overlap at {w}'
   assert page.locator('.program-card:visible').count()==15
   assert page.locator('.program-card .source-link').count()==15
   assert page.locator('.program-card .source-link').evaluate_all("links=>links.every(l=>l.href.startsWith('https://')&&l.target==='_blank'&&l.rel.includes('noopener'))")
