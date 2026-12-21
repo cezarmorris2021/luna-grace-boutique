@@ -20,11 +20,17 @@ jobs:
         run: |
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
-      - name: Test production interfaces and persistence
+      - name: Test candidate FIRSTDROP CSS plus current production interfaces
         run: |
           python - <<'PY'
           from playwright.sync_api import sync_playwright, expect
-          import traceback
+          import traceback, hashlib
+          FIRSTDROP_PATCH = "\n/* SSAG responsive correction: constrain rails and preserve intentional horizontal carousels. */\n.rail{min-width:0;grid-template-columns:minmax(0,1fr)}\n.rail .poster{width:100%;min-width:0;max-width:100%;}\n.poster>div,.feature-copy,.module,.brand-check>div{min-width:0}\n.poster h2,.poster p,.feature h2,.feature p,.brand-check h3,.brand-check p,.module p{overflow-wrap:anywhere}\n.features,.quick,.categories,.filters{min-width:0;max-width:100%}\n@media(max-width:950px){.rail{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:720px){.top nav{min-width:0;flex-wrap:wrap}.section-head{flex-wrap:wrap}.modules{grid-template-columns:repeat(2,minmax(0,1fr))}}\n@media(max-width:360px){.modules{grid-template-columns:minmax(0,1fr)}}\n"
+          def candidate_css(route):
+              response = route.fetch()
+              body = response.body()
+              assert hashlib.sha1(body).hexdigest() == 'c63431662420c05f880ce6d4538816c019197915', 'Live CSS changed; do not test a stale patch'
+              route.fulfill(response=response, body=body+FIRSTDROP_PATCH.encode())
           sites = {
               'FIRSTDROP':'firstdrop-fieldguide',
               'RALLY':'rally-tucson-planmaker',
@@ -126,6 +132,8 @@ jobs:
               for name, host in sites.items():
                   for width in [320,390,1440]:
                       context = browser.new_context(viewport={'width':width,'height':900}, reduced_motion='reduce')
+                      if name == 'FIRSTDROP':
+                          context.route('**/styles.css*', candidate_css)
                       page = context.new_page()
                       page.set_default_timeout(10000)
                       errors=[]
