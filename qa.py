@@ -1,11 +1,18 @@
 from playwright.sync_api import sync_playwright
 from pathlib import Path
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
-import threading, os,re,json,shutil
+import threading, os,re,json,shutil,hashlib,urllib.request
 os.chdir(Path(__file__).parent/'public')
 srv=ThreadingHTTPServer(('127.0.0.1',0),SimpleHTTPRequestHandler)
 threading.Thread(target=srv.serve_forever,daemon=True).start()
-url=f'http://127.0.0.1:{srv.server_port}/'
+url='https://firstdrop-fieldguide.vercel.app/'
+for remote,local in [('', 'index.html'),('styles.css?v=fieldguide8','styles.css'),('app.js?v=fieldguide8','app.js')]:
+ with urllib.request.urlopen(url+remote,timeout=20) as response:
+  assert response.status==200, remote
+  assert hashlib.sha256(response.read()).hexdigest()==hashlib.sha256(Path(local).read_bytes()).hexdigest(),remote
+  assert response.headers.get('X-Content-Type-Options')=='nosniff', remote
+  assert "frame-ancestors 'none'" in response.headers.get('Content-Security-Policy',''), remote
+print('LIVE: HTML, CSS, JS, exact candidate bytes, security headers verified')
 checks=[]
 with sync_playwright() as p:
  b=p.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),headless=True,args=['--no-sandbox'])
@@ -17,6 +24,8 @@ with sync_playwright() as p:
   page.wait_for_function("document.querySelector('#status').textContent.includes('15 of 15')")
   assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(w,page.evaluate('document.documentElement.scrollWidth'))
   assert page.locator('.program-card:visible').count()==15
+  assert page.locator('.program-card .source-link').count()==15
+  assert page.locator('.program-card .source-link').evaluate_all("links=>links.every(l=>l.href.startsWith('https://')&&l.target==='_blank'&&l.rel.includes('noopener'))")
   page.locator('#hero-paid').click()
   assert page.locator('.program-card:visible').count()==4
   page.locator('#reset-all').click()
