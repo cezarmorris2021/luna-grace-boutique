@@ -20,17 +20,11 @@ jobs:
         run: |
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
-      - name: Test live FIRSTDROP and SeenItSaveIt candidate layout
+      - name: Test production interfaces and persistence
         run: |
           python - <<'PY'
           from playwright.sync_api import sync_playwright, expect
-          import traceback, hashlib
-          SEEN_PATCH = "\n/* SSAG narrow viewport repair: prevent intrinsic image aspect ratios expanding grid tracks. */\n.rail,.rail-card,.central,.feature-grid,.workspace,.discovery-side,.bottom-strips{min-width:0;max-width:100%}\n.rail-card{width:100%;min-width:0}\n.rail-card h2,.rail-card p{overflow-wrap:anywhere}\n@media(max-width:360px){.rail-card{aspect-ratio:auto;min-height:180px}.rail{gap:8px}.tabs,.quick,.category-chips{max-width:100%;min-width:0}}\n"
-          def candidate_css(route):
-              response = route.fetch()
-              body = response.body()
-              assert hashlib.sha1(body).hexdigest() == 'a47f2c2b31988e70401b721a43785b5e38cbe3a6'
-              route.fulfill(response=response, body=body+SEEN_PATCH.encode())
+          import traceback
           sites = {
               'FIRSTDROP':'firstdrop-fieldguide',
               'RALLY':'rally-tucson-planmaker',
@@ -132,8 +126,6 @@ jobs:
               for name, host in sites.items():
                   for width in [320,390,1440]:
                       context = browser.new_context(viewport={'width':width,'height':900}, reduced_motion='reduce')
-                      if name == 'SEENITSAVEIT':
-                          context.route('**/style.css*', candidate_css)
                       page = context.new_page()
                       page.set_default_timeout(10000)
                       errors=[]
